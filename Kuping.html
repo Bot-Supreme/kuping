@@ -27,6 +27,7 @@ textarea{width:100%;height:80px}
 </style></head><body><main>
 <nav><button id="tm" class="on">☄️ Meteor</button><button id="ts">🩺 Stetoskop</button></nav>
 <div class="stage" id="vm"><canvas id="sky" width="800" height="560"></canvas><div id="n">0</div></div>
+<canvas id="noise" width="800" height="160" style="background:var(--card);border-radius:16px"></canvas>
 <div class="stage" id="vs" hidden><canvas id="scope" width="680" height="680"></canvas></div>
 <div id="st">Siap</div>
 <button id="go">Mulai dengarkan</button>
@@ -41,7 +42,8 @@ textarea{width:100%;height:80px}
 <p>Wajib pakai earphone kabel, mulai dari volume kecil. Speaker akan mendenging. Ini eksperimen, bukan alat periksa kesehatan.</p></div>
 </section>
 </main><script>
-const $=i=>document.getElementById(i),sky=$('sky').getContext('2d'),sc=$('scope').getContext('2d');
+const $=i=>document.getElementById(i),sky=$('sky').getContext('2d'),sc=$('scope').getContext('2d'),nz=$('noise').getContext('2d');
+let hist=[];
 let mode='m',ac,stream,an,timer,floor=null,calib=0,start=0,events=[],streaks=[],band=[20,200],hp,lp,gain,busy=false;
 const stars=Array.from({length:110},()=>[Math.random()*800,Math.random()*560,Math.random()*2.5+.5]);
 const wave=new Float32Array(2048),spec=new Float32Array(1024);
@@ -50,6 +52,8 @@ function draw(){
   for(const[x,y,r]of stars){sky.fillStyle=`rgba(200,210,255,${.4+.4*Math.sin(Date.now()/900+x)})`;sky.fillRect(x,y,r,r)}
   streaks=streaks.filter(s=>s.a>0);sky.lineCap='round';
   for(const s of streaks){const g=sky.createLinearGradient(s.x,s.y,s.x-s.l,s.y-s.l*.6);g.addColorStop(0,`rgba(255,255,255,${s.a})`);g.addColorStop(1,'rgba(98,240,208,0)');sky.strokeStyle=g;sky.lineWidth=6;sky.beginPath();sky.moveTo(s.x,s.y);sky.lineTo(s.x-s.l,s.y-s.l*.6);sky.stroke();s.x+=8;s.y+=4.8;s.a-=.015}
+  nz.clearRect(0,0,800,160);nz.fillStyle='#ffc24b';const t=$('th').value*3;for(let x=0;x<800;x+=20){nz.fillRect(x,80-t,10,2);nz.fillRect(x,80+t,10,2)}
+  nz.strokeStyle='#62f0d0';nz.lineWidth=3;nz.beginPath();hist.forEach((v,i)=>nz.lineTo(i*4,80-Math.max(-76,Math.min(76,v*3))));nz.stroke();
  }else{sc.clearRect(0,0,680,680);
   if(stream)an.getFloatTimeDomainData(wave);else wave.fill(0);
   let e=0;for(const v of wave)e+=v*v;e=Math.sqrt(e/wave.length);
@@ -65,7 +69,7 @@ async function begin(){
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   ac=new AudioContext({latencyHint:'interactive'});await ac.resume();
   const src=ac.createMediaStreamSource(stream);an=ac.createAnalyser();an.fftSize=2048;an.smoothingTimeConstant=.3;
-  if(mode=='m'){src.connect(an);floor=null;calib=0;timer=setInterval(tick,50)}
+  if(mode=='m'){src.connect(an);floor=null;calib=0;hist=[];timer=setInterval(tick,50)}
   else{hp=ac.createBiquadFilter();hp.type='highpass';lp=ac.createBiquadFilter();lp.type='lowpass';gain=ac.createGain();
    const lim=ac.createDynamicsCompressor();lim.threshold.value=-18;lim.ratio.value=20;lim.attack.value=.002;
    setBand();gain.gain.value=+$('g').value;src.connect(hp).connect(lp).connect(gain).connect(lim).connect(an).connect(ac.destination);
@@ -75,7 +79,7 @@ async function begin(){
  }catch(e){stop();stream=null;$('st').textContent='Mik tidak bisa dibuka. Cek izin di Chrome.'}}
 $('go').onclick=async()=>{if(busy)return;if(stream)return stop();busy=true;await begin();busy=false};
 function setBand(){if(hp){hp.frequency.value=band[0];lp.frequency.value=band[1]}}
-function tab(m){if(busy)return;stop();mode=m;const s=m=='s';document.body.className=s?'s':'';$('tm').className=s?'':'on';$('ts').className=s?'on':'';$('vm').hidden=$('pm').hidden=s;$('vs').hidden=$('ps').hidden=!s;$('st').textContent='Siap'}
+function tab(m){if(busy)return;stop();mode=m;const s=m=='s';document.body.className=s?'s':'';$('tm').className=s?'':'on';$('ts').className=s?'on':'';$('vm').hidden=$('pm').hidden=$('noise').hidden=s;$('vs').hidden=$('ps').hidden=!s;$('st').textContent='Siap'}
 $('tm').onclick=()=>tab('m');$('ts').onclick=()=>tab('s');
 document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{band=b.dataset.f.split(',').map(Number);document.querySelectorAll('[data-f]').forEach(x=>x.className=x==b?'on':'');setBand()});
 $('g').oninput=e=>{$('gv').textContent=e.target.value;if(gain)gain.gain.value=+e.target.value};
@@ -86,7 +90,7 @@ function tick(){
  const db=10*Math.log10(p/k+1e-15),now=Date.now();
  if(calib<60){calib++;floor=floor===null?db:floor+(db-floor)*.1;$('st').textContent='Mengukur desis…';return}
  $('st').textContent='● Mendengarkan langit';
- const d=db-floor;
+ const d=db-floor;hist.push(d);if(hist.length>200)hist.shift();
  if(Math.abs(d)>+$('th').value){if(!start)start=now;if(now-start>60000){start=0;floor=db}}
  else{if(start){const s=(now-start)/1000;if(s>=.1)add(start,s);start=0}floor+=d*.02}}
 function add(t,s){
