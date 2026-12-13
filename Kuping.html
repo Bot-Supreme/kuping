@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kuping Langit</title>
+<meta name="claude:search" content="Penghitung ping hujan meteor lewat radio FM. Mikrofon HP mendengarkan desis radio, mencatat tiap perubahan mendadak, dan menampilkannya sebagai meteor melesat di langit malam. Meteor scatter counter.">
+<style>
+:root{color-scheme:dark;--bg:#101a3a;--panel:#1a2856;--ink:#eef1ff;--dim:#9aa6d6;--gold:#ffc24b;--mint:#62f0d0;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif}
+main{max-width:440px;margin:auto;padding:16px}
+h1{font-size:20px;margin:0}header{display:flex;justify-content:space-between;align-items:center}
+#st{color:var(--dim);font-size:13px}
+.sky{position:relative;margin:12px 0}canvas{width:100%;display:block;border-radius:20px;background:#070d24}
+#n{position:absolute;left:0;right:0;top:24%;text-align:center;font-size:88px;font-weight:200;font-variant-numeric:tabular-nums;pointer-events:none}
+#sc{height:64px;border-radius:12px}
+label{display:block;color:var(--dim);font-size:13px;margin:12px 0 4px}input{width:100%;accent-color:var(--gold)}
+button{font:inherit;border:0;border-radius:99px;padding:14px;background:var(--panel);color:var(--ink);flex:1}
+#go{background:var(--gold);color:#1b1400;font-weight:700}
+.row{display:flex;gap:8px;margin-top:12px}
+ul{list-style:none;padding:0;font-variant-numeric:tabular-nums}li{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--panel);font-size:14px}
+textarea{width:100%;height:90px;margin-top:8px}
+</style></head><body><main>
+<header><h1>Kuping Langit</h1><span id="st">Belum mendengarkan</span></header>
+<div class="sky"><canvas id="c" width="800" height="520"></canvas><div id="n">0</div></div>
+<canvas id="sc" width="800" height="128"></canvas>
+<label for="th">Ambang (geser ke kanan = lebih kebal gangguan): <span id="tv">9</span> dB</label>
+<input id="th" type="range" min="4" max="24" value="9">
+<div class="row"><button id="go">Mulai dengarkan</button><button id="cp">Salin data</button></div>
+<ul id="log"><li>Setel radio ke frekuensi kosong, lalu tekan Mulai.</li></ul>
+<textarea id="out" hidden readonly></textarea>
+</main><script>
+const $=i=>document.getElementById(i),sky=$('c').getContext('2d'),sc=$('sc').getContext('2d');
+let ac,stream,an,buf,timer,floor=null,start=0,calib=0,events=[],streaks=[],hist=[];
+const stars=Array.from({length:90},()=>[Math.random()*800,Math.random()*520,Math.random()*2+.5]);
+function draw(){
+ sky.clearRect(0,0,800,520);sky.fillStyle='#9aa6d6';
+ for(const[x,y,r]of stars)sky.fillRect(x,y,r,r);
+ sky.lineCap='round';
+ streaks=streaks.filter(s=>s.a>0);
+ for(const s of streaks){sky.strokeStyle=`rgba(98,240,208,${s.a})`;sky.lineWidth=5;sky.beginPath();sky.moveTo(s.x,s.y);sky.lineTo(s.x-s.l,s.y-s.l*.6);sky.stroke();s.x+=9;s.y+=5.4;s.a-=.018}
+ sc.clearRect(0,0,800,128);sc.strokeStyle='#62f0d0';sc.lineWidth=3;sc.beginPath();
+ hist.forEach((v,i)=>sc.lineTo(i*4,64-Math.max(-60,Math.min(60,v*2.5))));sc.stroke();
+ sc.fillStyle='#ffc24b';const t=$('th').value*2.5;for(let x=0;x<800;x+=20){sc.fillRect(x,64-t,10,2);sc.fillRect(x,64+t,10,2)}
+ requestAnimationFrame(draw)}
+draw();
+$('th').oninput=e=>$('tv').textContent=e.target.value;
+function tick(){
+ an.getFloatFrequencyData(buf);const hz=ac.sampleRate/an.fftSize;let p=0,k=0;
+ for(let i=Math.floor(3000/hz);i<10000/hz;i++){p+=10**(buf[i]/10);k++}
+ const db=10*Math.log10(p/k+1e-15),now=Date.now();
+ if(calib<60){calib++;floor=floor===null?db:floor+(db-floor)*.1;$('st').textContent='Mengukur desis…';return}
+ $('st').textContent='● Mendengarkan';
+ const d=db-floor,th=+$('th').value;hist.push(d);if(hist.length>200)hist.shift();
+ if(Math.abs(d)>th){if(!start)start=now;if(now-start>60000){start=0;floor=db}}
+ else{if(start){const s=(now-start)/1000;if(s>=.1)add(start,s);start=0}floor+=d*.02}}
+function add(t,s){
+ events.push({t,s});$('n').textContent=events.length;
+ streaks.push({x:Math.random()*600+100,y:Math.random()*250+40,l:80+Math.min(s,5)*40,a:1});
+ if(events.length==1)$('log').textContent='';
+ const li=document.createElement('li'),a=document.createElement('span'),b=document.createElement('span');
+ a.textContent=new Date(t).toLocaleTimeString('id-ID');b.textContent=s.toFixed(1)+' dtk'+(s>=10?' (mungkin pesawat)':'');
+ li.append(a,b);$('log').prepend(li);if($('log').children.length>30)$('log').lastChild.remove()}
+$('go').onclick=async()=>{
+ if(stream){clearInterval(timer);stream.getTracks().forEach(t=>t.stop());ac.close();stream=null;start=0;$('go').textContent='Mulai dengarkan';$('st').textContent='Berhenti';return}
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  ac=new AudioContext();await ac.resume();an=ac.createAnalyser();an.fftSize=2048;an.smoothingTimeConstant=.3;
+  buf=new Float32Array(an.frequencyBinCount);ac.createMediaStreamSource(stream).connect(an);
+  floor=null;calib=0;timer=setInterval(tick,50);$('go').textContent='Berhenti';
+  try{await navigator.wakeLock.request('screen')}catch(e){}
+ }catch(e){stream=null;$('st').textContent='Mikrofon diblokir';$('log').textContent='Mikrofon tidak bisa dibuka di sini. Cek izin mikrofon, atau buka file ini langsung di Chrome.'}};
+$('cp').onclick=async()=>{
+ const txt='waktu,durasi_detik\n'+events.map(e=>new Date(e.t).toISOString()+','+e.s.toFixed(1)).join('\n');
+ try{await navigator.clipboard.writeText(txt);$('cp').textContent='Tersalin'}catch(e){const o=$('out');o.hidden=false;o.value=txt;o.select()}};
+</script></body></html>
